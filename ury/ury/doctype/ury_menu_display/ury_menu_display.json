@@ -1,0 +1,243 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:DISP-{####}",
+ "naming_rule": "Expression",
+ "creation": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-12 00:00:00.000000",
+ "default_view": "List",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "display_tab",
+  "title",
+  "branch",
+  "menu",
+  "column_break_display",
+  "enabled",
+  "layout_section",
+  "columns",
+  "menu_page_seconds",
+  "slide_seconds",
+  "refresh_seconds",
+  "column_break_layout",
+  "show_prices",
+  "show_images",
+  "hide_sold_out",
+  "theme",
+  "pairing_section",
+  "token_hash",
+  "paired_at",
+  "paired_by",
+  "column_break_pairing",
+  "last_seen",
+  "slides_tab",
+  "slides"
+ ],
+ "fields": [
+  {
+   "fieldname": "display_tab",
+   "fieldtype": "Tab Break",
+   "label": "Display"
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Shown on the TV header"
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "menu",
+   "fieldtype": "Link",
+   "label": "Menu",
+   "options": "URY Menu",
+   "description": "Empty = the restaurant's active menu"
+  },
+  {
+   "fieldname": "column_break_display",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "layout_section",
+   "fieldtype": "Section Break",
+   "label": "Layout"
+  },
+  {
+   "fieldname": "columns",
+   "fieldtype": "Int",
+   "label": "Columns",
+   "default": "2",
+   "description": "1 to 4"
+  },
+  {
+   "fieldname": "menu_page_seconds",
+   "fieldtype": "Int",
+   "label": "Menu Page Seconds",
+   "default": "12"
+  },
+  {
+   "fieldname": "slide_seconds",
+   "fieldtype": "Int",
+   "label": "Slide Seconds",
+   "default": "8"
+  },
+  {
+   "fieldname": "refresh_seconds",
+   "fieldtype": "Int",
+   "label": "Refresh Seconds",
+   "default": "60",
+   "description": "At least 30"
+  },
+  {
+   "fieldname": "column_break_layout",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "show_prices",
+   "fieldtype": "Check",
+   "label": "Show Prices",
+   "default": "1"
+  },
+  {
+   "fieldname": "show_images",
+   "fieldtype": "Check",
+   "label": "Show Images",
+   "default": "1"
+  },
+  {
+   "fieldname": "hide_sold_out",
+   "fieldtype": "Check",
+   "label": "Hide Sold Out",
+   "default": "0"
+  },
+  {
+   "fieldname": "theme",
+   "fieldtype": "Select",
+   "label": "Theme",
+   "options": "Dark\nLight",
+   "default": "Dark"
+  },
+  {
+   "fieldname": "pairing_section",
+   "fieldtype": "Section Break",
+   "label": "Pairing"
+  },
+  {
+   "fieldname": "token_hash",
+   "fieldtype": "Data",
+   "label": "Token Hash",
+   "hidden": 1,
+   "read_only": 1,
+   "permlevel": 1,
+   "search_index": 1,
+   "no_copy": 1,
+   "print_hide": 1,
+   "report_hide": 1
+  },
+  {
+   "fieldname": "paired_at",
+   "fieldtype": "Datetime",
+   "label": "Paired At",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "paired_by",
+   "fieldtype": "Link",
+   "label": "Paired By",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_pairing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "last_seen",
+   "fieldtype": "Datetime",
+   "label": "Last Seen",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "slides_tab",
+   "fieldtype": "Tab Break",
+   "label": "Slides"
+  },
+  {
+   "fieldname": "slides",
+   "fieldtype": "Table",
+   "label": "Slides",
+   "options": "URY Menu Display Slide"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Menu Display",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "email": 1,
+   "select": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "email": 1,
+   "select": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "share": 1
+  },
+  {
+   "role": "URY Cashier",
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "email": 1,
+   "select": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "show_title_field_in_link": 1,
+ "track_changes": 0
+}

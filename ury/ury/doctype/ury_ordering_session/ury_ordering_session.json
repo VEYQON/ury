@@ -38,7 +38,7 @@
    "fieldname": "source",
    "fieldtype": "Select",
    "label": "Source",
-   "options": "\nQR Table\nQR Pickup\nKiosk\nTable Tablet",
+   "options": "\nQR Table\nQR Pickup\nKiosk\nTable Tablet\nOnline",
    "reqd": 1
   },
   {
@@ -100,7 +100,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-19 02:25:00.000000",
+ "modified": "2026-12-12 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Ordering Session",

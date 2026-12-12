@@ -1,0 +1,193 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "phone",
+  "company",
+  "branch",
+  "customer",
+  "column_1",
+  "status",
+  "implied_basis",
+  "implied_expires_on",
+  "source",
+  "section_1",
+  "consent_text",
+  "consent_text_version",
+  "column_2",
+  "captured_by",
+  "captured_at",
+  "requested_at",
+  "confirmed_via",
+  "withdrawn_at",
+  "withdrawn_via"
+ ],
+ "fields": [
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "label": "Phone",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch",
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Pending confirmation\nExpress\nImplied\nWithdrawn",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "implied_basis",
+   "fieldtype": "Select",
+   "label": "Implied Basis",
+   "options": "\nPurchase\nInquiry",
+   "read_only": 1
+  },
+  {
+   "fieldname": "implied_expires_on",
+   "fieldtype": "Date",
+   "label": "Implied Consent Expires On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "label": "Source",
+   "options": "Online Order\nVerbal\nWritten\nImport\nInbound STOP\nStaff",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_1",
+   "fieldtype": "Section Break",
+   "label": "Proof"
+  },
+  {
+   "fieldname": "consent_text",
+   "fieldtype": "Small Text",
+   "label": "Consent Wording Shown",
+   "read_only": 1
+  },
+  {
+   "fieldname": "consent_text_version",
+   "fieldtype": "Data",
+   "label": "Wording Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "captured_by",
+   "fieldtype": "Link",
+   "label": "Captured By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "captured_at",
+   "fieldtype": "Datetime",
+   "label": "Captured At",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "description": "When the guest asked for promotions (online checkout). Express starts at Captured At.",
+   "fieldname": "requested_at",
+   "fieldtype": "Datetime",
+   "label": "Requested At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "confirmed_via",
+   "fieldtype": "Data",
+   "label": "Confirmed Via",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_at",
+   "fieldtype": "Datetime",
+   "label": "Withdrawn At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_via",
+   "fieldtype": "Data",
+   "label": "Withdrawn Via",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-12 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY SMS Consent",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "hash",
+ "track_changes": 1,
+ "title_field": "phone"
+}

@@ -91,6 +91,44 @@ def add_roles_to_administrator():
 def before_uninstall():
 	delete_custom_fields(get_custom_fields())
  
+# VEYQON: spec 19 chunk L (integrator request) -- mode recorded for cards run on the standalone machine.
+CARD_MACHINE_MODE_FIELD = {
+	"fieldname": "custom_card_machine_mode",
+	"fieldtype": "Link",
+	"options": "Mode of Payment",
+	"label": "Card machine mode of payment",
+	"description": "Mode recorded for cards run on the standalone machine (default: Card)",
+	"insert_after": "custom_disable_print_status_tracking",
+}
+
+
+def get_online_ordering_fields():
+	"""VEYQON: spec 19 S3.5 -- POS Invoice fields for online orders. Not on Sales Invoice, so POS
+	consolidation never copies guest PII (OD-22). PII fields are allow_on_submit so the retention job
+	(online_ordering.scrub_online_order_pii) can blank them on submitted invoices."""
+	return [
+		{"fieldname": "custom_online_status", "fieldtype": "Select", "label": "Online Status",
+			"options": "\nPending\nAccepted\nReady\nOut for Delivery\nCompleted\nRejected\nExpired\nNeeds Staff",  # VEYQON: M4
+			"insert_after": "custom_ordering_session", "read_only": 1, "allow_on_submit": 1, "translatable": 0},
+		{"fieldname": "custom_promised_time", "fieldtype": "Datetime", "label": "Promised Time",
+			"insert_after": "custom_online_status", "read_only": 1},
+		{"fieldname": "custom_prep_minutes", "fieldtype": "Int", "label": "Prep Minutes",
+			"insert_after": "custom_promised_time", "read_only": 1},
+		{"fieldname": "custom_guest_name", "fieldtype": "Data", "label": "Guest Name", "length": 80,
+			"insert_after": "custom_prep_minutes", "read_only": 1, "allow_on_submit": 1, "translatable": 0},
+		{"fieldname": "custom_guest_phone", "fieldtype": "Data", "label": "Guest Phone",
+			"insert_after": "custom_guest_name", "read_only": 1, "allow_on_submit": 1, "translatable": 0},
+		{"fieldname": "custom_delivery_address", "fieldtype": "Small Text", "label": "Delivery Address",
+			"insert_after": "custom_guest_phone", "read_only": 1, "allow_on_submit": 1, "translatable": 0},
+		{"fieldname": "custom_delivery_postal_code", "fieldtype": "Data", "label": "Delivery Postal Code", "length": 7,
+			"insert_after": "custom_delivery_address", "read_only": 1, "allow_on_submit": 1, "translatable": 0},
+		{"fieldname": "custom_delivery_instructions", "fieldtype": "Small Text", "label": "Delivery Instructions",
+			"insert_after": "custom_delivery_postal_code", "read_only": 1, "allow_on_submit": 1, "translatable": 0},
+		{"fieldname": "custom_online_request_id", "fieldtype": "Data", "label": "Online Request ID", "length": 64,
+			"insert_after": "custom_delivery_instructions", "read_only": 1, "hidden": 1, "no_copy": 1},
+	]
+
+
 def get_custom_fields():
 	"""URY specific custom fields that need to be added to the masters in ERPNext"""
 	return {
@@ -242,7 +280,7 @@ def get_custom_fields():
 					"fieldname": "custom_order_source",
 					"fieldtype": "Select",
 					"default": "POS",
-					"options": "\nPOS\nCaptain\nQR Table\nQR Pickup\nKiosk\nTable Tablet",
+					"options": "\nPOS\nCaptain\nQR Table\nQR Pickup\nKiosk\nTable Tablet\nOnline",  # VEYQON: spec 19 S3.5
 					"label": "Order Source",
 					"insert_after": "self_ordering_info",
 					"read_only": 1,
@@ -268,7 +306,8 @@ def get_custom_fields():
 					"label": "Ordering Session",
 					"insert_after": "custom_ordering_device",
 					"read_only": 1,
-				}
+				},
+				*get_online_ordering_fields(),
 				],
 
 		"Sales Invoice": [
@@ -444,7 +483,8 @@ def get_custom_fields():
 				"insert_after": "qz_host",
 				"label": "Disable Print & Printer Status Tracking",
 				"description": "When enabled, hides the printer status indicator in POS.",
-			}
+			},
+			CARD_MACHINE_MODE_FIELD,
 		],
   
 		"POS Opening Entry": [

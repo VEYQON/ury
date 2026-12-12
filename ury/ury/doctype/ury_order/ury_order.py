@@ -13,6 +13,7 @@ from ury.ury_pos.api import getBranch, getBranchRoom, getRoom, posOpening
 from ury.ury_pos.api import assert_billing_user, assert_user_branch, has_pos_profile_role  # VEYQON: P-1/P-2/C-1
 from ury.ury.doctype.ury_kot.ury_kot import KOT_REALTIME_ROOM  # VEYQON: realtime room
 from ury.ury_pos.default_customer import get_default_customer_config, resolve_default_customer
+from ury.ury.api.loyalty import apply_redemption, assert_points_available, redemption_points  # VEYQON: AP-1/AP-3/H2
 from ury.ury.api.ury_kot_generate import kot_execute
 from ury.ury.api.ury_kot_generate import process_items_for_cancel_kot
 from ury.ury.api.ury_order_reservation_service import (
@@ -1004,7 +1005,7 @@ def _resolve_or_create_pos_invoice(table, invoiceNo, order_type, is_payment, che
         if not invoice_name:
             invoice.naming_series = _resolve_pos_invoice_naming_series(restaurant)
 
-        menu=get_menu_name(order_type)
+        menu = menu_name_for_branch(order_type, branch)  # VEYQON: spec 19, the invoice's branch
 
         if (order_type == "Aggregators" and frappe.db.get_value("Branch", branch, "custom_no_taxes") == 0) or order_type != "Aggregators":
             invoice.taxes_and_charges = frappe.db.get_value("URY Restaurant", restaurant, "default_tax_template")
@@ -2330,7 +2331,13 @@ def get_restaurant_and_menu_name(table):
 
 @frappe.whitelist()
 def get_menu_name(order_type):
-    branch = getBranch()
+    return menu_name_for_branch(order_type, getBranch())
+
+
+def menu_name_for_branch(order_type, branch):
+    # VEYQON: spec 19 -- callers that know the order's branch (guest self-order, online
+    # ordering under Administrator) pass it; getBranch() would read Administrator's first
+    # URY User row and price a multi-branch tenant's order from the wrong branch's menu.
     restaurant = frappe.get_value(
         "URY Restaurant",
         {"branch": branch},
@@ -2605,6 +2612,15 @@ def cancel_order(invoice_id, reason):
                 frappe.PermissionError,
             )
 
+    cancel_order_checked(pos_invoice, reason)
+
+
+def cancel_order_checked(pos_invoice, reason):
+    """VEYQON: M5 -- the cancellation itself, for callers that already checked the user's branch and
+    rights on this invoice (online_ordering._staff_invoice uses assert_user_branch, which knows every
+    branch of a multi-branch user; getBranch() reads only the first)."""
+    invoice_id = pos_invoice.name
+
     # Release the full merge cluster, not only the primary table and CSV partners.
     if pos_invoice.restaurant_table:
         release_merge_cluster_tables(pos_invoice.restaurant_table)
@@ -2718,9 +2734,10 @@ def _validate_additional_discount(additional_discount, pos_profile):
 
 # Method for URY POS
 @frappe.whitelist()
-def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1):
+def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDiscount=None, table=None, invoice=None, submit_invoice=1, redeemLoyaltyPoints=None):
     submit_invoice = frappe.utils.cint(submit_invoice) if submit_invoice is not None else 1
     additionalDiscount = _validate_additional_discount(additionalDiscount, pos_profile)
+    redeem_points = redemption_points(redeemLoyaltyPoints)  # VEYQON: AP-1 whole points, before any change
 
     order_type =  invoice_name = frappe.get_value("POS Invoice",invoice , "order_type")
     invoice = get_order_invoice(table, invoice, order_type, "Payments")
@@ -2733,13 +2750,17 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
         restaurant = get_restaurant_and_menu_name(table)
         invoice.restaurant = restaurant
 
+    if redeem_points and invoice.customer and invoice.customer != customer:
+        redeem_points = 0  # VEYQON: M6 points saved for one customer never move to another; re-apply after the change
     invoice.customer = customer
     invoice.pos_profile = pos_profile
     
     pos_prof = frappe.get_cached_doc("POS Profile", pos_profile)
     invoice.company = pos_prof.company
     invoice.currency = pos_prof.currency
-    
+    # VEYQON: AP-1/AP-3 every call states the redemption (0 clears it), like the discount.
+    apply_redemption(invoice, redeem_points)
+
     if additionalDiscount:
         discount_val = frappe.utils.flt(additionalDiscount)
         if discount_val < 0 or discount_val > 100:
@@ -2776,13 +2797,13 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
             
             if doc_req > 0:
                 give = min(amt, doc_req)
-                invoice.append("payments", dict(mode_of_payment=mode, amount=give))
+                invoice.append("payments", dict(mode_of_payment=mode, amount=give, reference_no=d.get("reference_no")))  # VEYQON: card machine ref
                 amt -= give
                 doc_req -= give
                 
             if target_req > 0 and amt > 0:
                 give = min(amt, target_req)
-                target.append("payments", dict(mode_of_payment=mode, amount=give))
+                target.append("payments", dict(mode_of_payment=mode, amount=give, reference_no=d.get("reference_no")))  # VEYQON: card machine ref
                 amt -= give
                 target_req -= give
                 
@@ -2798,8 +2819,8 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
     else:
         for d in payments:
             invoice.append(
-                "payments", dict(mode_of_payment=d["mode_of_payment"], amount=d["amount"])
-            )
+                "payments", dict(mode_of_payment=d["mode_of_payment"], amount=d["amount"], reference_no=d.get("reference_no"))
+            )  # VEYQON: card machine ref; the validate hook refuses anything but last 4 + approval code
 
     invoice.set_paid_amount()
     # invoice.owner = owner
@@ -2817,6 +2838,9 @@ def make_invoice(customer, payments, cashier, pos_profile, owner, additionalDisc
 
 
 def _submit_and_release_tables(invoice):
+    # VEYQON: spec 19 -- a real settlement (make_invoice submit / submit_order_invoice), not a submit done
+    # only to cancel; the card-machine reference rule in ury_pos_invoice applies to these alone.
+    invoice.flags.ury_settlement_submit = True
     try:
         invoice.submit()
     except Exception as e:
@@ -2864,6 +2888,10 @@ def submit_order_invoice(invoice):
     assert_billing_user(doc.pos_profile)
     assert_user_branch(doc.branch)
     _assert_fully_paid(doc)
+    if doc.get("redeem_loyalty_points"):
+        # VEYQON: AP-1 / H2 serialize redemptions of one customer, then re-read the balance with a locking read.
+        frappe.db.get_value("Customer", doc.customer, "name", for_update=True)
+        assert_points_available(doc.customer, doc.company, doc.loyalty_program, doc.loyalty_points, doc.posting_date)
 
     _submit_and_release_tables(doc)
     return {"name": doc.name, "status": "Submitted"}

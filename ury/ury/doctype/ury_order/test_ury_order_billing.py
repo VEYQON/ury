@@ -1081,3 +1081,218 @@ class TestSplitBillGuards(FrappeTestCase):
                 [{"name": "ITEM-ROW-A", "qty": 2}, {"name": "ITEM-ROW-B", "qty": 1}],
             )
         self.assertIn("At least one item must remain", str(ctx.exception))
+
+
+class TestMakeInvoiceLoyaltyAndCard(FrappeTestCase):
+    """VEYQON: spec 19 §3.1 (AC-L1/L2/L4, AP-1) and the external card machine payment."""
+
+    _invoice = TestMakeInvoice._invoice
+
+    def _run_with(self, invoice, payments, points, stack):
+        stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
+        stack.enter_context(patch(f"{MODULE}.get_order_invoice", return_value=invoice))
+        stack.enter_context(patch(f"{MODULE}.assert_billing_user"))
+        stack.enter_context(patch(f"{MODULE}.assert_user_branch"))
+        stack.enter_context(patch(f"{MODULE}.frappe.db.get_value"))
+        stack.enter_context(patch(f"{MODULE}.frappe.get_value", return_value="Take Away"))
+        stack.enter_context(patch(f"{MODULE}.frappe.get_cached_doc", return_value=frappe._dict(company="Co", currency="CAD")))
+        return make_invoice(customer="Alice", payments=payments, cashier="c", pos_profile="P", owner="c",
+                            redeemLoyaltyPoints=points, table=None, submit_invoice=0)
+
+    def test_redemption_is_stated_before_totals_on_every_call(self):
+        invoice = self._invoice(customer="Alice")
+        order = []
+        invoice.calculate_taxes_and_totals = lambda: order.append("totals")
+        with ExitStack() as stack:
+            apply = stack.enter_context(patch(f"{MODULE}.apply_redemption", side_effect=lambda inv, n: order.append(("redeem", n))))
+            self._run_with(invoice, [], "200", stack)
+            self._run_with(invoice, [], None, stack)
+        self.assertEqual(order, [("redeem", 200), "totals", ("redeem", 0), "totals"])
+        self.assertEqual(apply.call_args_list[0].args[0].customer, "Alice")
+
+    def test_a_non_integer_redemption_saves_nothing(self):
+        invoice = self._invoice(customer="Alice")
+        with ExitStack() as stack:
+            with self.assertRaisesRegex(frappe.ValidationError, "whole number"):
+                self._run_with(invoice, [], "1.5", stack)
+        invoice.save.assert_not_called()
+
+    def test_submit_locks_the_customer_when_redeeming(self):
+        invoice = self._invoice(customer="Alice", redeem_loyalty_points=1)
+        calls = []
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=invoice))
+            stack.enter_context(patch(f"{MODULE}.frappe.has_permission"))
+            stack.enter_context(patch(f"{MODULE}.assert_billing_user"))
+            stack.enter_context(patch(f"{MODULE}.assert_user_branch"))
+            stack.enter_context(patch(f"{MODULE}._assert_fully_paid"))
+            stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
+            stack.enter_context(patch(f"{MODULE}.frappe.db.get_value", side_effect=lambda *a, **k: calls.append((a, k))))
+            stack.enter_context(patch(f"{MODULE}.assert_points_available", side_effect=lambda *a: calls.append(("balance",) + a)))
+            invoice.company, invoice.loyalty_program, invoice.loyalty_points, invoice.posting_date = "Co", "LP", 200, "2026-12-12"
+            invoice.submit = MagicMock(side_effect=lambda: calls.append("submit"))
+            submit_order_invoice(invoice.name)
+        # VEYQON: H2 -- lock, then the locking balance read, then submit.
+        self.assertEqual(calls, [(("Customer", "Alice", "name"), {"for_update": True}), ("balance", "Alice", "Co", "LP", 200, "2026-12-12"), "submit"])
+
+    def test_settlement_submits_carry_the_flag_cancel_does_not(self):
+        flags_at_submit = []
+        invoice = self._invoice(customer="Alice")
+        invoice.submit = MagicMock(side_effect=lambda: flags_at_submit.append(bool(invoice.flags.get("ury_settlement_submit"))))
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}.apply_redemption"))
+            stack.enter_context(patch(f"{MODULE}._free_tables_if_no_open_invoices"))
+            stack.enter_context(patch(f"{MODULE}.get_order_invoice", return_value=invoice))
+            stack.enter_context(patch(f"{MODULE}.assert_billing_user"))
+            stack.enter_context(patch(f"{MODULE}.assert_user_branch"))
+            stack.enter_context(patch(f"{MODULE}.frappe.db.get_value"))
+            stack.enter_context(patch(f"{MODULE}.frappe.get_value", return_value="Take Away"))
+            stack.enter_context(patch(f"{MODULE}.frappe.get_cached_doc", return_value=frappe._dict(company="Co", currency="CAD")))
+            make_invoice(customer="Alice", payments=[], cashier="c", pos_profile="P", owner="c", table=None, submit_invoice=1)
+        draft = self._invoice(customer="Alice")
+        draft.submit = MagicMock(side_effect=lambda: flags_at_submit.append(bool(draft.flags.get("ury_settlement_submit"))))
+        draft.cancel = MagicMock()
+        draft.db_set = MagicMock()
+        draft.creation = None
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}.cancel_kot"))
+            stack.enter_context(patch(f"{MODULE}.release_order_reservations"))
+            stack.enter_context(patch(f"{MODULE}.release_merge_cluster_tables"))
+            stack.enter_context(patch(f"{MODULE}.get_alert_rule", return_value=None))
+            from ury.ury.doctype.ury_order.ury_order import cancel_order_checked
+
+            cancel_order_checked(draft, "Guest left")
+        self.assertEqual(flags_at_submit, [True, False])
+        draft.cancel.assert_called_once()
+
+    def test_m6_points_never_follow_a_customer_change(self):
+        invoice = self._invoice(customer="Bob")
+        with ExitStack() as stack:
+            apply = stack.enter_context(patch(f"{MODULE}.apply_redemption"))
+            self._run_with(invoice, [], "200", stack)
+        self.assertEqual(apply.call_args.args[1], 0)
+        self.assertEqual(invoice.customer, "Alice")
+        invoice = self._invoice(customer="Alice")
+        with ExitStack() as stack:
+            apply = stack.enter_context(patch(f"{MODULE}.apply_redemption"))
+            self._run_with(invoice, [], "200", stack)
+        self.assertEqual(apply.call_args.args[1], 200)
+
+    def test_card_reference_is_copied_to_the_payment_row(self):
+        invoice = self._invoice(customer="Alice")
+        with ExitStack() as stack:
+            self._run_with(invoice, [{"mode_of_payment": "Card", "amount": 250, "reference_no": "****1234 AUTH A1B2C3"}], None, stack)
+        self.assertEqual(invoice.payments[0].reference_no, "****1234 AUTH A1B2C3")
+
+    def test_card_reference_follows_both_sides_of_a_merged_bill(self):
+        primary = self._invoice(name="P1", rounded_total=100)
+        secondary = self._invoice(name="S1", restaurant_table=None, custom_merged_pos_invoice="P1", rounded_total=250)
+        with ExitStack() as stack:
+            stack.enter_context(patch(f"{MODULE}.frappe.get_doc", return_value=primary))
+            self._run_with(secondary, [{"mode_of_payment": "Card", "amount": 350, "reference_no": "****1234 AUTH 9Z"}], None, stack)
+        self.assertEqual([p.reference_no for p in secondary.payments + primary.payments], ["****1234 AUTH 9Z"] * 2)
+
+
+class TestCardReferenceValidation(unittest.TestCase):
+    """VEYQON: the POS Invoice validate hook never lets a card number be stored."""
+
+    def _check(self, rows, mode="Card", docstatus=0, paid_modes=(), ury=True, settlement=True):
+        from ury.ury.hooks import ury_pos_invoice as hook
+
+        doc = frappe._dict(name="INV-1", pos_profile="P", docstatus=docstatus, payments=[frappe._dict(r) for r in rows])
+        doc.flags = frappe._dict(ury_settlement_submit=settlement)
+        with patch("ury.ury.hooks.ury_pos_invoice.frappe.get_cached_doc", return_value=frappe._dict(custom_card_machine_mode=mode)), \
+                patch("ury.ury.hooks.ury_pos_invoice._is_ury_invoice", return_value=ury), \
+                patch("ury.ury.hooks.ury_pos_invoice.frappe.get_all", return_value=list(paid_modes)):
+            hook.validate_card_references(doc)
+
+    def test_m2_separators_and_luhn(self):
+        for pan in ("4111.1111.1111.1111", "4111/1111/1111/1111", "4111_1111_1111_1111", "ref:4111 1111-1111.1111", "378282246310005",
+                    "12345678901234567890"):  # a run past 19 digits could hide a card number
+            with self.assertRaisesRegex(frappe.ValidationError, "Card numbers", msg=pan):
+                self._check([{"mode_of_payment": "Bank Transfer", "reference_no": pan}])
+        self._check([{"mode_of_payment": "Bank Transfer", "reference_no": "1234567890123"}])  # 13 digits, fails Luhn
+
+    def test_m2_card_mode_needs_reference_on_submit(self):
+        row = {"mode_of_payment": "Card", "amount": 25}
+        self._check([row])  # draft: the cashier may still type it
+        with self.assertRaisesRegex(frappe.ValidationError, "last 4"):
+            self._check([row], docstatus=1)
+        self._check([row], docstatus=1, paid_modes=["Card"])  # paid online / on the terminal: no machine slip
+        self._check([dict(row, reference_no="****1234 AUTH A1")], docstatus=1)
+        self._check([{"mode_of_payment": "Card", "amount": 0}], docstatus=1)
+
+    def test_cancel_path_submit_is_not_a_settlement(self):
+        # cancel_order / cancel_order_checked / online expiry + reject submit a draft only to cancel it
+        self._check([{"mode_of_payment": "Card", "amount": 25}], docstatus=1, settlement=False)
+        with self.assertRaisesRegex(frappe.ValidationError, "Card numbers"):  # never a card number, though
+            self._check([{"mode_of_payment": "Card", "amount": 25, "reference_no": "4111111111111111"}], docstatus=1, settlement=False)
+
+    def test_m1_non_ury_invoice_untouched(self):
+        self._check([{"mode_of_payment": "Card", "amount": 25, "reference_no": "4111111111111111"}], docstatus=1, ury=False)
+
+    def test_last4_and_auth_accepted(self):
+        self._check([{"mode_of_payment": "Card", "reference_no": "****1234 AUTH A1B2C3"}])
+        self._check([{"mode_of_payment": "Card", "reference_no": "****0000 AUTH 12345678"}])
+        self._check([{"mode_of_payment": "Cash", "reference_no": None}, {"mode_of_payment": "Card"}])
+
+    def test_card_mode_needs_the_exact_shape(self):
+        for bad in ("4111111111111111", "****12345 AUTH A1", "****123 AUTH A1", "****1234 AUTH ", "****1234 AUTH ABCDEFGHI",
+                    "****1234 AUTH ab-1", "1234 A1"):
+            with self.assertRaises(frappe.ValidationError, msg=bad):
+                self._check([{"mode_of_payment": "Card", "reference_no": bad}])
+
+    def test_configured_mode_is_used(self):
+        self._check([{"mode_of_payment": "Card", "reference_no": "free text ref"}], mode="Visa Machine")
+        with self.assertRaises(frappe.ValidationError):
+            self._check([{"mode_of_payment": "Visa Machine", "reference_no": "free text ref"}], mode="Visa Machine")
+
+    def test_no_pan_on_any_mode(self):
+        for pan in ("4111 1111 1111 1111", "4111-1111-1111-1111", "ref 5500000000000004"):
+            with self.assertRaisesRegex(frappe.ValidationError, "Card numbers"):
+                self._check([{"mode_of_payment": "Bank Transfer", "reference_no": pan}])
+
+
+class TestMultiBranchMenuPricing(unittest.TestCase):
+    """spec 19: a guest/online order (no table, run as Administrator) is priced from the
+    session profile's branch menu, never from getBranch() (Administrator's first URY User row)."""
+
+    DATA = {
+        ("URY Restaurant", "BR-A", "name"): "REST-A",
+        ("URY Restaurant", "BR-B", "name"): "REST-B",
+        ("URY Restaurant", "REST-A", "active_menu"): "MENU-A",
+        ("URY Restaurant", "REST-B", "active_menu"): "MENU-B",
+        ("Price List", "MENU-A", None): "PL-A",
+        ("Price List", "MENU-B", None): "PL-B",
+    }
+
+    def _get_value(self, doctype, filters=None, fieldname=None, *a, **k):
+        if doctype == "URY Restaurant" and isinstance(filters, dict):
+            return self.DATA.get((doctype, filters.get("branch"), fieldname))
+        if doctype == "Price List":
+            return self.DATA.get((doctype, filters.get("restaurant_menu"), None))
+        if isinstance(filters, dict):  # POS Invoice lookups: no existing draft
+            return None
+        return self.DATA.get((doctype, filters, fieldname))
+
+    def test_branch_b_menu_prices_a_branch_b_order(self):
+        from ury.ury.doctype.ury_order.ury_order import _resolve_or_create_pos_invoice
+
+        with patch(f"{MODULE}.getBranch", return_value="BR-A"), \
+            patch(f"{MODULE}.frappe.get_value", side_effect=self._get_value), \
+            patch(f"{MODULE}.frappe.db.get_value", side_effect=self._get_value), \
+            patch(f"{MODULE}.frappe.new_doc", return_value=frappe._dict()):
+            invoice, name = _resolve_or_create_pos_invoice(
+                None, None, "Take Away", None, check_permission=False, override_branch="BR-B"
+            )
+        self.assertIsNone(name)
+        self.assertEqual(invoice.branch, "BR-B")
+        self.assertEqual(invoice.selling_price_list, "PL-B")
+
+    def test_staff_menu_lookup_still_uses_session_branch(self):
+        from ury.ury.doctype.ury_order.ury_order import get_menu_name
+
+        with patch(f"{MODULE}.getBranch", return_value="BR-A"), \
+            patch(f"{MODULE}.frappe.get_value", side_effect=self._get_value), \
+            patch(f"{MODULE}.frappe.db.get_value", side_effect=self._get_value):
+            self.assertEqual(get_menu_name("Take Away"), "MENU-A")

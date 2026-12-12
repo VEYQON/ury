@@ -969,6 +969,7 @@ def getPosProfileFull(pos_profile):
         "print_format": profile.print_format,
         "enable_payment_without_printing": profile.get("custom_enable_payment_without_printing") or 0,
         "custom_enable_payment_without_printing": profile.get("custom_enable_payment_without_printing") or 0,
+        "custom_card_machine_mode": profile.get("custom_card_machine_mode") or "Card",
         **get_default_customer_config(profile),
     }
 

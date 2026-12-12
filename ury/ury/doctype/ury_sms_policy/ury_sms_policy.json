@@ -1,0 +1,314 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "branch",
+  "enabled",
+  "business_name",
+  "column_1",
+  "language",
+  "allow_international",
+  "section_1",
+  "order_ready_enabled",
+  "reservation_confirm_enabled",
+  "reservation_reminder_enabled",
+  "reminder_hours_before",
+  "column_2",
+  "promotions_enabled",
+  "section_2",
+  "tpl_order_ready",
+  "tpl_order_rejected",
+  "tpl_reservation_confirm",
+  "tpl_reservation_reminder",
+  "column_3",
+  "tpl_order_ready_fr",
+  "tpl_order_rejected_fr",
+  "tpl_reservation_confirm_fr",
+  "tpl_reservation_reminder_fr",
+  "section_3",
+  "consent_text",
+  "consent_text_version",
+  "section_4",
+  "quiet_start",
+  "quiet_end",
+  "max_segments",
+  "cost_per_segment",
+  "column_4",
+  "daily_cap",
+  "monthly_segment_cap",
+  "recipient_daily_cap",
+  "promo_min_days"
+ ],
+ "fields": [
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "0",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "business_name",
+   "fieldtype": "Data",
+   "label": "Business Name",
+   "reqd": 1,
+   "length": 40,
+   "in_list_view": 1,
+   "description": "Sender identification added to every message (CASL)."
+  },
+  {
+   "fieldname": "column_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "language",
+   "fieldtype": "Select",
+   "label": "Language",
+   "options": "English\nFrench\nBoth",
+   "default": "English",
+   "description": "Both sends English and French in one message. French is required for a Quebec branch."
+  },
+  {
+   "fieldname": "allow_international",
+   "fieldtype": "Check",
+   "label": "Allow International Numbers",
+   "default": "0",
+   "description": "Not used: only Canadian and US numbers ever get messages (spec 19 H3).",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_1",
+   "fieldtype": "Section Break",
+   "label": "Messages"
+  },
+  {
+   "fieldname": "order_ready_enabled",
+   "fieldtype": "Check",
+   "label": "Order Updates (Ready / Rejected)",
+   "default": "1"
+  },
+  {
+   "fieldname": "reservation_confirm_enabled",
+   "fieldtype": "Check",
+   "label": "Reservation Confirmations",
+   "default": "1"
+  },
+  {
+   "fieldname": "reservation_reminder_enabled",
+   "fieldtype": "Check",
+   "label": "Reservation Reminders",
+   "default": "1"
+  },
+  {
+   "fieldname": "reminder_hours_before",
+   "fieldtype": "Int",
+   "label": "Reminder Hours Before",
+   "default": "2",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "promotions_enabled",
+   "fieldtype": "Check",
+   "label": "Promotions",
+   "default": "0",
+   "in_list_view": 1,
+   "description": "Promotions go only to people with recorded express consent."
+  },
+  {
+   "fieldname": "section_2",
+   "fieldtype": "Section Break",
+   "label": "Templates",
+   "description": "Placeholders: {order}, {branch}, {time}, {pax}. The business name and 'Reply STOP to opt out.' are always added at the end."
+  },
+  {
+   "fieldname": "tpl_order_ready",
+   "fieldtype": "Small Text",
+   "label": "Order ready",
+   "default": "Your order {order} is ready for pickup at {branch}."
+  },
+  {
+   "fieldname": "tpl_order_rejected",
+   "fieldtype": "Small Text",
+   "label": "Order rejected",
+   "default": "Sorry, {branch} could not accept your order {order}."
+  },
+  {
+   "fieldname": "tpl_reservation_confirm",
+   "fieldtype": "Small Text",
+   "label": "Reservation confirmed",
+   "default": "Your table for {pax} at {branch} is confirmed for {time}."
+  },
+  {
+   "fieldname": "tpl_reservation_reminder",
+   "fieldtype": "Small Text",
+   "label": "Reservation reminder",
+   "default": "Reminder: your table for {pax} at {branch} is at {time}."
+  },
+  {
+   "fieldname": "column_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tpl_order_ready_fr",
+   "fieldtype": "Small Text",
+   "label": "Order ready (French)",
+   "default": "Votre commande {order} est prête à {branch}."
+  },
+  {
+   "fieldname": "tpl_order_rejected_fr",
+   "fieldtype": "Small Text",
+   "label": "Order rejected (French)",
+   "default": "Désolé, {branch} n'a pas pu accepter votre commande {order}."
+  },
+  {
+   "fieldname": "tpl_reservation_confirm_fr",
+   "fieldtype": "Small Text",
+   "label": "Reservation confirmed (French)",
+   "default": "Votre table pour {pax} à {branch} est confirmée pour {time}."
+  },
+  {
+   "fieldname": "tpl_reservation_reminder_fr",
+   "fieldtype": "Small Text",
+   "label": "Reservation reminder (French)",
+   "default": "Rappel : votre table pour {pax} à {branch} est à {time}."
+  },
+  {
+   "fieldname": "section_3",
+   "fieldtype": "Section Break",
+   "label": "Consent Wording",
+   "description": "Shown verbatim when staff record consent. Change the version whenever you change the wording; counsel should review it before promotions go live."
+  },
+  {
+   "fieldname": "consent_text",
+   "fieldtype": "Small Text",
+   "label": "Consent Wording"
+  },
+  {
+   "fieldname": "consent_text_version",
+   "fieldtype": "Data",
+   "label": "Wording Version",
+   "length": 20
+  },
+  {
+   "fieldname": "section_4",
+   "fieldtype": "Section Break",
+   "label": "Quiet Hours & Caps"
+  },
+  {
+   "fieldname": "quiet_start",
+   "fieldtype": "Time",
+   "label": "Quiet Hours Start",
+   "default": "21:00:00",
+   "reqd": 1
+  },
+  {
+   "fieldname": "quiet_end",
+   "fieldtype": "Time",
+   "label": "Quiet Hours End",
+   "default": "09:00:00",
+   "reqd": 1
+  },
+  {
+   "fieldname": "max_segments",
+   "fieldtype": "Int",
+   "label": "Max Segments per Message",
+   "default": "2",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "cost_per_segment",
+   "fieldtype": "Currency",
+   "label": "Cost per Segment",
+   "description": "Used for estimates only."
+  },
+  {
+   "fieldname": "column_4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "daily_cap",
+   "fieldtype": "Int",
+   "label": "Branch Daily Cap",
+   "default": "300",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "monthly_segment_cap",
+   "fieldtype": "Int",
+   "label": "Branch Monthly Segment Cap",
+   "default": "5000",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "recipient_daily_cap",
+   "fieldtype": "Int",
+   "label": "Per Recipient Daily Cap",
+   "default": "5",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "promo_min_days",
+   "fieldtype": "Int",
+   "label": "Days Between Promotions per Recipient",
+   "default": "7",
+   "non_negative": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-12 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY SMS Policy",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "share": 1
+  },
+  {
+   "role": "URY Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:branch",
+ "naming_rule": "By fieldname",
+ "track_changes": 1,
+ "title_field": "branch"
+}

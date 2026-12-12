@@ -1,0 +1,76 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 00:00:00.000000",
+ "modified": "2026-12-12 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "image",
+  "title",
+  "caption",
+  "column_break_slide",
+  "active_from",
+  "active_to",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "image",
+   "fieldtype": "Attach Image",
+   "label": "Image",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "A public file (/files/...)"
+  },
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "length": 60,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "caption",
+   "fieldtype": "Small Text",
+   "label": "Caption",
+   "description": "At most 140 characters"
+  },
+  {
+   "fieldname": "column_break_slide",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "active_from",
+   "fieldtype": "Datetime",
+   "label": "Active From",
+   "in_list_view": 1,
+   "description": "Branch local time"
+  },
+  {
+   "fieldname": "active_to",
+   "fieldtype": "Datetime",
+   "label": "Active To",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified_by": "Administrator",
+ "module": "URY",
+ "name": "URY Menu Display Slide",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

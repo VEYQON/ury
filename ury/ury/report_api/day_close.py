@@ -160,3 +160,64 @@ def get_close_day_checklist(branch, service_date):
 		"has_pos_profile": bool(pos_profiles),
 		"unposted_production_is_company_wide": True,
 	}
+
+
+@frappe.whitelist(methods=["GET"])
+def get_payments_by_mode(branch, service_date):
+	"""Submitted POS Invoice payment totals per Mode of Payment for one branch/date,
+	so the card total reconciles with the card machine's end-of-day report.
+
+	Amounts are tendered amounts (returns are negative); cash change given is
+	reported separately as `change_amount`. `card_count` counts payment rows whose
+	mode is the branch POS Profiles' custom_card_machine_mode (default "Card").
+	"""
+	require_manager()
+	if not branch:
+		frappe.throw("branch is required")
+	if not service_date:
+		frappe.throw("service_date is required")
+	service_date = getdate(service_date)
+	assert_user_branch(branch)  # VEYQON: GF-4
+	company = frappe.db.get_value("Branch", branch, "company")
+	if not company:
+		frappe.throw("Branch has no company", frappe.ValidationError)
+
+	params = {"branch": branch, "service_date": service_date, "company": company}
+	rows = frappe.db.sql(
+		"""
+		SELECT p.`mode_of_payment`, ROUND(SUM(p.`amount`), 2) AS amount, COUNT(p.`name`) AS count
+		FROM `tabSales Invoice Payment` p
+		JOIN `tabPOS Invoice` b ON b.`name` = p.`parent` AND p.`parenttype` = 'POS Invoice'
+		WHERE b.`docstatus` = 1 AND b.`branch` = %(branch)s AND b.`company` = %(company)s
+			AND b.`posting_date` = %(service_date)s AND p.`amount` != 0
+		GROUP BY p.`mode_of_payment`
+		ORDER BY p.`mode_of_payment`
+		""",
+		params,
+		as_dict=True,
+	)
+	change = frappe.db.sql(
+		"""
+		SELECT ROUND(SUM(b.`change_amount`), 2) FROM `tabPOS Invoice` b
+		WHERE b.`docstatus` = 1 AND b.`branch` = %(branch)s AND b.`company` = %(company)s
+			AND b.`posting_date` = %(service_date)s
+		""",
+		params,
+	)
+	card_modes = {
+		mode or "Card"
+		for mode in frappe.get_all("POS Profile", filters={"branch": branch}, pluck="custom_card_machine_mode")
+	} or {"Card"}
+	payments = [
+		{"mode_of_payment": r.get("mode_of_payment"), "amount": r.get("amount") or 0, "count": r.get("count") or 0, "is_card": r.get("mode_of_payment") in card_modes}
+		for r in rows
+	]
+	return {
+		"branch": branch,
+		"service_date": str(service_date),
+		"payments": payments,
+		"total": round(sum(p["amount"] for p in payments), 2),
+		"change_amount": (change and change[0][0]) or 0,
+		"card_total": round(sum(p["amount"] for p in payments if p["is_card"]), 2),
+		"card_count": sum(p["count"] for p in payments if p["is_card"]),
+	}

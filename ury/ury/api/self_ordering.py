@@ -37,6 +37,7 @@ from ury.ury_pos.api import resolve_restaurant_menu
 from ury.ury.doctype.ury_order.ury_order import (
     _resolve_or_create_pos_invoice,
     _ensure_invoice_reservation_ref,
+    menu_name_for_branch,  # VEYQON: spec 19 L5
     price_items_for_invoice,
 )
 from ury.ury.api.ury_kot_generate import kot_execute
@@ -56,6 +57,7 @@ MAX_LINES_PER_SESSION_HOUR = 40
 CONTEXT_PER_IP_LIMIT = (600, 600)
 CONTEXT_PER_DEVICE_LIMIT = (1200, 3600)
 PIN_FAILURES_PER_DEVICE_LIMIT = (5, 900)
+CONTEXT_ONLINE_PER_IP_LIMIT = (30, 600)  # VEYQON: spec 19 S4
 _GUEST = dict(allow_guest=True, methods=["POST"])  # VEYQON: S9-23 / G-1 -- tokens only in the POST body
 
 
@@ -155,7 +157,7 @@ def _sign(payload, secret):
 
 
 @frappe.whitelist()
-def generate_qr_token(profile, table=None):
+def generate_qr_token(profile, table=None, kind=None):
     """Staff-only: mint an opaque QR token for a table (or a pickup token
     when table is None) belonging to `profile`. Called from the desk / a
     future QR-management UI — never called by customers."""
@@ -171,8 +173,13 @@ def generate_qr_token(profile, table=None):
         if table_branch != profile_branch:
             frappe.throw(_("Table does not belong to this restaurant"), frappe.ValidationError)
 
+    # VEYQON: spec 19 S3.5 / OD-16 -- kind="ONLINE" signs profile|ONLINE (the public online-ordering link).
+    if kind not in (None, "", "ONLINE"):
+        frappe.throw(_("Invalid token kind"), frappe.ValidationError)
+    if kind == "ONLINE" and table:
+        frappe.throw(_("An online-ordering link has no table"), frappe.ValidationError)
     secret = _get_profile_secret(profile)
-    payload = f"{profile}|{table or 'PICKUP'}"
+    payload = f"{profile}|{'ONLINE' if kind == 'ONLINE' else (table or 'PICKUP')}"
     signature = _sign(payload, secret)
     raw = f"{payload}|{signature}"
     return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
@@ -190,7 +197,7 @@ def rotate_qr_signing_secret(profile):
     # end them too (device sessions do not use the secret).
     frappe.db.set_value(
         "URY Ordering Session",
-        {"ordering_profile": doc.name, "status": "Active", "source": ["in", ["QR Table", "QR Pickup"]]},
+        {"ordering_profile": doc.name, "status": "Active", "source": ["in", ["QR Table", "QR Pickup", "Online"]]},  # VEYQON: AP-15
         "status",
         "Closed",
     )
@@ -213,6 +220,12 @@ def _verify_qr_token(token):
     profile_doc = frappe.get_doc("URY Self Ordering Profile", profile)
     if not profile_doc.enabled:
         frappe.throw(_("Ordering is currently unavailable for this restaurant"), frappe.ValidationError)
+
+    # VEYQON: spec 19 S3.5 / AC-O1 -- the public online-ordering link.
+    if table == "ONLINE":
+        if not profile_doc.get("enable_online_ordering"):
+            frappe.throw(_("Online ordering is not enabled"), frappe.ValidationError)
+        return profile_doc, None, "Online"
 
     if table == "PICKUP":
         if not profile_doc.enable_qr_pickup_ordering:
@@ -419,6 +432,9 @@ def get_ordering_context(token=None, device_id=None, device_credential=None):
     if token:
         profile, table, source = _verify_qr_token(token)
         device_name = None
+        if source == "Online":
+            # VEYQON: spec 19 S4 -- home users are not behind a venue NAT: a tighter per-IP limit.
+            _throttle("context_online_ip", getattr(frappe.local, "request_ip", None), *CONTEXT_ONLINE_PER_IP_LIMIT)
     elif device_id and device_credential:
         profile, table, source, device_name, layout = _resolve_device(device_id, device_credential)
     else:
@@ -637,6 +653,9 @@ def add_customer_items(session, items):
     _throttle_session("add_items", session, 10, 600)
     session_token = session
     session = _resolve_session(session)
+    # VEYQON: AP-10 / AC-O2 -- online orders go through online_ordering.place_online_order only.
+    if session.source == "Online":
+        frappe.throw(_("Not permitted"), frappe.PermissionError)
     profile = frappe.get_doc("URY Self Ordering Profile", session.ordering_profile)
 
     if not profile.enabled:
@@ -667,6 +686,20 @@ def add_customer_items(session, items):
                 frappe.ValidationError,
             )
 
+    order_type = "Dine In" if session.table else "Take Away"
+    clean_items = _clean_items(profile, items, order_type)
+
+    # VEYQON: G-3 -- cap lines per session per hour, not just per request. Review fix #14: only
+    # checked here; counted after the order is saved, so a rejected order does not use the budget.
+    _throttle_check("lines", session_token, MAX_LINES_PER_SESSION_HOUR, amount=len(clean_items))
+
+    invoice = _place_items(session, profile, clean_items, order_type, fire_kot=True, session_token=session_token)
+    return _sanitize_invoice_for_customer(invoice)
+
+
+def _clean_items(profile, items, order_type):
+    """VEYQON: spec 19 S3.5 -- guest item validation shared by add_customer_items and online ordering:
+    on the branch menu, whole qty 1..MAX_QTY_PER_LINE, comment cap, MAX_ITEMS_PER_REQUEST."""
     if isinstance(items, str):
         items = json.loads(items)
     if not items or not isinstance(items, list):
@@ -680,13 +713,15 @@ def add_customer_items(session, items):
             for m in resolve_restaurant_menu(
                 branch=profile.branch,
                 room=None,
-                order_type="Dine In" if session.table else "Take Away",
+                order_type=order_type,
                 cashier=False,
             )["items"]
         }
 
     clean_items = []
     for raw in items:
+        if not isinstance(raw, dict):
+            frappe.throw(_("Invalid item"), frappe.ValidationError)
         item_code = raw.get("item")
         qty = raw.get("qty")
         comment = (raw.get("comment") or "")[:MAX_COMMENT_LEN]
@@ -704,12 +739,13 @@ def add_customer_items(session, items):
 
         clean_items.append({"item": item_code, "item_name": item_code, "qty": qty, "comment": comment})
 
-    # VEYQON: G-3 -- cap lines per session per hour, not just per request. Review fix #14: only
-    # checked here; counted after the order is saved, so a rejected order does not use the budget.
-    _throttle_check("lines", session_token, MAX_LINES_PER_SESSION_HOUR, amount=len(clean_items))
+    return clean_items
 
-    order_type = "Dine In" if session.table else "Take Away"
 
+def _place_items(session, profile, clean_items, order_type, fire_kot, before_save=None, session_token=None):
+    """VEYQON: spec 19 S3.5 -- the order write shared by add_customer_items (fire_kot=True, unchanged
+    behaviour) and online_ordering.place_online_order (fire_kot=False: staff accept fires the KOT).
+    `before_save(invoice)` runs just before the save. Returns the saved POS Invoice."""
     with _elevated():
         _ensure_admin_branch_mapping(profile.branch)
 
@@ -805,7 +841,7 @@ def add_customer_items(session, items):
                 actor=frappe.session.user,
             )
 
-        menu = frappe.db.get_value("URY Menu", {"branch": invoice.branch}, "name")
+        menu = menu_name_for_branch(order_type, invoice.branch)  # VEYQON: spec 19 L5 -- the order type's own menu
         priced_items = price_items_for_invoice(
             clean_items, invoice.selling_price_list, profile.pos_profile, invoice.branch, menu,
         )
@@ -820,11 +856,15 @@ def add_customer_items(session, items):
             invoice.append("payments", dict(mode_of_payment=default_mode, amount=invoice.grand_total))
             invoice.invoice_created = 1
 
+        if before_save:
+            before_save(invoice)
+
         try:
             invoice.save(ignore_permissions=True)
         except Exception as e:
             frappe.throw(_("Error while placing order: {0}").format(e))
-        _throttle("lines", session_token, MAX_LINES_PER_SESSION_HOUR, 3600, amount=len(clean_items))  # VEYQON: #14
+        if session_token:
+            _throttle("lines", session_token, MAX_LINES_PER_SESSION_HOUR, 3600, amount=len(clean_items))  # VEYQON: #14
 
         if not session.invoice:
             session.invoice = invoice.name
@@ -836,37 +876,38 @@ def add_customer_items(session, items):
                 {"occupied": 1, "latest_invoice_time": invoice.creation},
             )
 
-        try:
-            # kot_execute()'s diff (compare_two_array) expects `current_items`
-            # to be the COMPLETE desired per-item-code quantity state, one
-            # row per item_code — not just the newly-added rows. Passing
-            # clean_items alone here made every pre-existing item look
-            # "removed" (present in previous_items, absent from current),
-            # generating spurious cancellation KOTs for food nobody
-            # cancelled. Aggregate invoice.items (which now includes both
-            # the untouched old rows and the just-appended new ones) by
-            # item_code to build the correct current-state view.
-            qty_by_item = {}
-            name_by_item = {}
-            for row in invoice.items:
-                qty_by_item[row.item_code] = qty_by_item.get(row.item_code, 0) + row.qty
-                name_by_item[row.item_code] = row.item_name
-            current_items_for_kot = [
-                {"item_code": code, "item_name": name_by_item[code], "qty": qty_by_item[code], "comments": ""}
-                for code in qty_by_item
-            ]
-            kot_execute(invoice.name, invoice.customer, invoice.restaurant_table, current_items_for_kot, past_item, None)
-        except Exception as e:
-            # Same class of bug as sa-post-373-review-fixes Blocker 2 in
-            # sync_order(): swallowing this exception let a QR self-order be
-            # fully accepted (invoice saved, customer sees confirmation)
-            # while the kitchen silently never received one or more items.
-            # Log for diagnostics, then re-raise so the whole confirm
-            # request -- including the invoice.save() above -- rolls back.
-            frappe.log_error(f"Self-order KOT creation failed: {e}", "KOT Error")
-            frappe.throw(_("Failed to create kitchen order ticket(s) for this order: {0}").format(str(e)))
+        if fire_kot:
+            try:
+                # kot_execute()'s diff (compare_two_array) expects `current_items`
+                # to be the COMPLETE desired per-item-code quantity state, one
+                # row per item_code — not just the newly-added rows. Passing
+                # clean_items alone here made every pre-existing item look
+                # "removed" (present in previous_items, absent from current),
+                # generating spurious cancellation KOTs for food nobody
+                # cancelled. Aggregate invoice.items (which now includes both
+                # the untouched old rows and the just-appended new ones) by
+                # item_code to build the correct current-state view.
+                qty_by_item = {}
+                name_by_item = {}
+                for row in invoice.items:
+                    qty_by_item[row.item_code] = qty_by_item.get(row.item_code, 0) + row.qty
+                    name_by_item[row.item_code] = row.item_name
+                current_items_for_kot = [
+                    {"item_code": code, "item_name": name_by_item[code], "qty": qty_by_item[code], "comments": ""}
+                    for code in qty_by_item
+                ]
+                kot_execute(invoice.name, invoice.customer, invoice.restaurant_table, current_items_for_kot, past_item, None)
+            except Exception as e:
+                # Same class of bug as sa-post-373-review-fixes Blocker 2 in
+                # sync_order(): swallowing this exception let a QR self-order be
+                # fully accepted (invoice saved, customer sees confirmation)
+                # while the kitchen silently never received one or more items.
+                # Log for diagnostics, then re-raise so the whole confirm
+                # request -- including the invoice.save() above -- rolls back.
+                frappe.log_error(f"Self-order KOT creation failed: {e}", "KOT Error")
+                frappe.throw(_("Failed to create kitchen order ticket(s) for this order: {0}").format(str(e)))
 
-    return _sanitize_invoice_for_customer(invoice)
+    return invoice
 
 
 # ---------------------------------------------------------------------------
@@ -929,6 +970,12 @@ def get_order_status(session):
         result["billed"] = bool(invoice_fields and invoice_fields.invoice_printed)
         result["submitted"] = bool(invoice_fields and invoice_fields.docstatus == 1)
         result["open_requests"] = open_requests
+        if session.source == "Online":
+            # VEYQON: spec 19 S3.5 -- the online status timeline.
+            from ury.ury.api.online_ordering import online_status_fields
+
+            with _elevated():
+                result.update(online_status_fields(session.invoice))
 
     return result
 
@@ -969,6 +1016,14 @@ def _open_payment_request(invoice_name, channel="online"):
     invoice = frappe.get_doc("POS Invoice", invoice_name)
     if invoice.docstatus != 0:
         frappe.throw(_("This order is already settled"), frappe.ValidationError)
+    # VEYQON: spec 19 AC-O11 -- a rejected / expired online order cannot be paid.
+    if getattr(invoice, "custom_online_status", None) in ("Rejected", "Expired"):
+        frappe.throw(_("This order was not accepted, so it cannot be paid"), frappe.ValidationError)
+    # VEYQON: spec 19 M3 -- an online order is paid only once staff accepted it (nothing to refund on expiry).
+    if getattr(invoice, "custom_order_source", None) == "Online" and getattr(invoice, "custom_online_status", None) not in (
+        "Accepted", "Ready", "Out for Delivery",
+    ):
+        frappe.throw(_("You can pay once the restaurant accepts your order"), frappe.ValidationError)
     # VEYQON: S9-25 -- already paid online / by card: the rest is paid at the counter.
     if _paid_request(invoice.name):
         frappe.throw(_("This order is already paid. Please see staff for anything added since."), frappe.ValidationError)

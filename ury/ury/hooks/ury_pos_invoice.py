@@ -1,9 +1,12 @@
+import re
+
 import frappe
 from datetime import datetime
 from frappe.utils import now_datetime, get_time, now, flt, getdate, get_first_day, get_last_day, get_datetime
 from ury.ury.doctype.ury_order.ury_order import release_merge_cluster_tables
 from ury.ury.doctype.staff_discount_policy.staff_discount_policy import get_applicable_policy
 from ury.ury_pos.api import is_pos_superuser  # VEYQON: C-4
+from ury.ury.api.loyalty import walk_in_customers  # VEYQON: AP-3
 
 # VEYQON: POS Invoice events go to the doctype room (doctype_subscribe, read-checked).
 POS_INVOICE_ROOM = "doctype:POS Invoice"
@@ -75,10 +78,96 @@ def guard_paid_online(doc):
             )
 
 
+def guard_walk_in_loyalty(doc):
+    """VEYQON: AP-3 walk-in / default customers never earn (loyalty_program cleared after the
+    link fetch and the controller's validate) and never redeem (refused: paid_amount already
+    counts the points, so silently zeroing them would leave the bill inconsistent).
+    VEYQON: M1 -- URY invoices only; other apps' POS Invoices on the tenant are untouched."""
+    if not _is_ury_invoice(doc) or doc.get("customer") not in walk_in_customers(doc.get("pos_profile"), doc.get("branch")):
+        return
+    if doc.get("redeem_loyalty_points") and doc.get("loyalty_points"):
+        frappe.throw(frappe._("Walk-in customers can't redeem points"))
+    doc.loyalty_program = None
+    doc.redeem_loyalty_points = 0
+
+
+def clear_redemption_on_customer_change(doc):
+    """VEYQON: M6 -- a draft whose customer changed (sync_order, make_invoice) never keeps the points
+    redeemed for the previous customer."""
+    if not _is_ury_invoice(doc) or doc.get("docstatus") or doc.is_new() or not doc.has_value_changed("customer"):
+        return
+    doc.redeem_loyalty_points = 0
+    doc.loyalty_points = 0
+    doc.loyalty_amount = 0
+
+
+# VEYQON: card taken on a standalone machine: the payment row keeps only "****<last 4> AUTH <code>".
+CARD_REFERENCE = re.compile(r"^\*{4}\d{4} AUTH [A-Z0-9]{1,8}$")
+_CARD_SEPARATORS = re.compile(r"[\s.\-/_]")
+_DIGIT_RUN = re.compile(r"\d{13,}")
+
+
+def luhn_ok(digits):
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        n = int(ch) * (2 if i % 2 else 1)
+        total += n - 9 if n > 9 else n
+    return total % 10 == 0
+
+
+def looks_like_card_number(ref):
+    """VEYQON: M2 -- separators stripped, a 13-19 digit run that passes Luhn is a card number.
+    A run past 19 digits is refused outright: it could hold one."""
+    return any(len(run) > 19 or luhn_ok(run) for run in _DIGIT_RUN.findall(_CARD_SEPARATORS.sub("", ref)))
+
+
+def card_machine_mode(pos_profile):
+    """Mode of Payment recorded for the external card machine; POS Profile custom field, default "Card"."""
+    profile = frappe.get_cached_doc("POS Profile", pos_profile) if pos_profile else None
+    return (profile and profile.get("custom_card_machine_mode")) or "Card"
+
+
+def validate_card_references(doc):
+    """VEYQON: never store a card number (URY invoices only, M1). A payment reference holding a card
+    number is refused on every row (M2); on the card-machine mode the reference must be exactly last 4
+    digits + an approval code of at most 8 letters/digits, and at a settlement submit (flag set by
+    ury_order._submit_and_release_tables; never a submit done only to cancel) a card-machine amount needs
+    one, unless a Paid Payment Request of that mode (online / terminal) took the card instead."""
+    payments = doc.get("payments") or []
+    if not payments or not _is_ury_invoice(doc):
+        return
+    mode = card_machine_mode(doc.get("pos_profile"))
+    bad_shape = frappe._("A {0} payment needs exactly the last 4 card digits and an approval code (up to 8 letters or digits).").format(mode)
+    for p in payments:
+        ref = str(p.get("reference_no") or "")
+        if ref and looks_like_card_number(ref):
+            frappe.throw(frappe._("Card numbers can't be stored. Enter only the last 4 digits."))
+        if p.get("mode_of_payment") != mode:
+            continue
+        if ref and not CARD_REFERENCE.match(ref):
+            frappe.throw(bad_shape)
+        settling = doc.get("docstatus") == 1 and (getattr(doc, "flags", None) or {}).get("ury_settlement_submit")
+        if not ref and settling and flt(p.get("amount")) > 0 and mode not in _paid_request_modes(doc):
+            frappe.throw(bad_shape)
+
+
+def _paid_request_modes(doc):
+    return set(frappe.get_all(
+        "Payment Request",
+        filters={"reference_doctype": "POS Invoice", "reference_name": doc.name, "docstatus": 1, "status": "Paid"},
+        pluck="mode_of_payment",
+    ))
+
+
 def before_insert(doc, method):
     pos_invoice_naming(doc, method)
     order_type_update(doc, method)
     restrict_existing_order(doc, method)
+
+
+def before_validate(doc, method):
+    # VEYQON: M6 -- before ERPNext's validate checks the redemption against the new customer's balance.
+    clear_redemption_on_customer_change(doc)
 
 
 def validate(doc, method):
@@ -89,6 +178,8 @@ def validate(doc, method):
     set_commission_attribution(doc, method)
     apply_staff_discount_policy(doc, method)
     validate_table_reservation_lock(doc, method)
+    guard_walk_in_loyalty(doc)  # VEYQON: AP-3
+    validate_card_references(doc)  # VEYQON: card machine reference, no PAN
 
 
 def before_submit(doc, method):
@@ -764,6 +855,9 @@ def on_update(doc, method):
 def on_submit(doc, method):
     sync_merged_invoice(doc)
     release_merged_tables(doc)
+    # VEYQON: spec 19 C-4 an accepted online order is done once paid; no-op until the field exists.
+    if doc.get("custom_order_source") == "Online":
+        doc.db_set("custom_online_status", "Completed", update_modified=False)
 
 def release_merged_tables(doc):
 

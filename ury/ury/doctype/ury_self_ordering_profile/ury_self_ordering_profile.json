@@ -37,7 +37,33 @@
   "session_section",
   "session_idle_timeout_minutes",
   "qr_signing_secret",
-  "staff_pin"
+  "staff_pin",
+  "online_ordering_tab",
+  "enable_online_ordering",
+  "online_pickup_enabled",
+  "online_delivery_enabled",
+  "online_require_accept",
+  "online_timing_section",
+  "online_accept_timeout_minutes",
+  "slot_minutes",
+  "min_lead_minutes",
+  "column_break_online_timing",
+  "pickup_slot_capacity",
+  "delivery_slot_capacity",
+  "max_hours_ahead",
+  "online_delivery_section",
+  "delivery_fee_item",
+  "delivery_min_order",
+  "column_break_online_delivery",
+  "delivery_fsas",
+  "online_payment_section",
+  "online_pay_at_pickup",
+  "column_break_online_payment",
+  "online_pay_on_delivery",
+  "online_consent_section",
+  "online_consent_text",
+  "online_consent_version",
+  "privacy_policy_url"
  ],
  "fields": [
   {
@@ -218,11 +244,168 @@
    "no_copy": 1,
    "print_hide": 1,
    "report_hide": 1
+  },
+  {
+   "fieldname": "online_ordering_tab",
+   "fieldtype": "Tab Break",
+   "label": "Online ordering"
+  },
+  {
+   "fieldname": "enable_online_ordering",
+   "fieldtype": "Check",
+   "label": "Enable Online Ordering",
+   "default": "0",
+   "description": "Public link from \"Copy online-ordering link\". Needs a privacy policy URL."
+  },
+  {
+   "fieldname": "online_pickup_enabled",
+   "fieldtype": "Check",
+   "label": "Pickup",
+   "default": "1"
+  },
+  {
+   "fieldname": "online_delivery_enabled",
+   "fieldtype": "Check",
+   "label": "Delivery",
+   "default": "0"
+  },
+  {
+   "fieldname": "online_require_accept",
+   "fieldtype": "Check",
+   "label": "Staff Accept Every Order",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "online_timing_section",
+   "fieldtype": "Section Break",
+   "label": "Timing"
+  },
+  {
+   "fieldname": "online_accept_timeout_minutes",
+   "fieldtype": "Int",
+   "label": "Auto-reject After (minutes)",
+   "default": "15",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "slot_minutes",
+   "fieldtype": "Select",
+   "label": "Slot Length (minutes)",
+   "options": "10\n15\n20\n30",
+   "default": "15"
+  },
+  {
+   "fieldname": "min_lead_minutes",
+   "fieldtype": "Int",
+   "label": "Minimum Lead Time (minutes)",
+   "default": "20",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_online_timing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pickup_slot_capacity",
+   "fieldtype": "Int",
+   "label": "Pickup Orders per Slot",
+   "default": "6",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "delivery_slot_capacity",
+   "fieldtype": "Int",
+   "label": "Delivery Orders per Slot",
+   "default": "3",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "max_hours_ahead",
+   "fieldtype": "Int",
+   "label": "Hours Ahead (max 3)",
+   "default": "3",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "online_delivery_section",
+   "fieldtype": "Section Break",
+   "label": "Delivery",
+   "depends_on": "eval:doc.online_delivery_enabled"
+  },
+  {
+   "fieldname": "delivery_fee_item",
+   "fieldtype": "Link",
+   "label": "Delivery Fee Item",
+   "options": "Item",
+   "mandatory_depends_on": "eval:doc.online_delivery_enabled"
+  },
+  {
+   "fieldname": "delivery_min_order",
+   "fieldtype": "Currency",
+   "label": "Minimum Order for Delivery",
+   "default": "0",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_online_delivery",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "delivery_fsas",
+   "fieldtype": "Small Text",
+   "label": "Delivery Postal Areas (FSA)",
+   "description": "First 3 characters of the postal code, comma or line separated, e.g. M5V, M4W",
+   "mandatory_depends_on": "eval:doc.online_delivery_enabled"
+  },
+  {
+   "fieldname": "online_payment_section",
+   "fieldtype": "Section Break",
+   "label": "Payment"
+  },
+  {
+   "fieldname": "online_pay_at_pickup",
+   "fieldtype": "Check",
+   "label": "Pay at Pickup",
+   "default": "1"
+  },
+  {
+   "fieldname": "column_break_online_payment",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "online_pay_on_delivery",
+   "fieldtype": "Check",
+   "label": "Pay on Delivery",
+   "default": "0"
+  },
+  {
+   "fieldname": "online_consent_section",
+   "fieldtype": "Section Break",
+   "label": "Consent and privacy"
+  },
+  {
+   "fieldname": "online_consent_text",
+   "fieldtype": "Small Text",
+   "label": "Marketing Consent Wording",
+   "description": "Shown in full next to an unticked box at checkout (CASL express consent)."
+  },
+  {
+   "fieldname": "online_consent_version",
+   "fieldtype": "Data",
+   "label": "Consent Wording Version"
+  },
+  {
+   "fieldname": "privacy_policy_url",
+   "fieldtype": "Data",
+   "label": "Privacy Policy URL",
+   "options": "URL",
+   "mandatory_depends_on": "eval:doc.enable_online_ordering"
   }
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-14 00:00:00.000000",
+ "modified": "2026-12-12 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "URY",
  "name": "URY Self Ordering Profile",

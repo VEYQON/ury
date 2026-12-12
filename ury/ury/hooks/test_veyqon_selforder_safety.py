@@ -104,7 +104,7 @@ class TestSecretsArePasswords(FrappeTestCase):
 			self_ordering.rotate_qr_signing_secret("P1")
 		set_value.assert_called_once_with(
 			"URY Ordering Session",
-			{"ordering_profile": "P1", "status": "Active", "source": ["in", ["QR Table", "QR Pickup"]]},
+			{"ordering_profile": "P1", "status": "Active", "source": ["in", ["QR Table", "QR Pickup", "Online"]]},  # spec 19 AP-15
 			"status",
 			"Closed",
 		)
@@ -277,8 +277,10 @@ class TestPaymentRequestReuse(_Throttled):
 		sess = MagicMock(invoice="INV-1", ordering_profile="P1")
 		with patch(f"{SO}._resolve_session", return_value=sess), patch(f"{SO}.frappe.get_doc", return_value=MagicMock(enable_payment_link=1)):
 			for bad in ("", "x", "<script>", "a@b", None):
-				with self.assertRaises(frappe.ValidationError, msg=bad):
+				# 5 inputs vs a 3/hour limit: stub the throttle per call, then prove the limit is unchanged.
+				with patch(f"{SO}._throttle_session") as throttle, self.assertRaises(frappe.ValidationError, msg=bad):
 					self_ordering.share_payment_link("tok", bad)
+				throttle.assert_called_once_with("share_link", "tok", 3, 3600)
 
 
 class TestProviderKeyPermission(FrappeTestCase):
@@ -341,7 +343,8 @@ class TestDepartmentProfitabilityAccess(FrappeTestCase):
 	def _access(self, roles, user="u@x.test"):
 		with patch(f"{self.DP}.frappe.get_roles", return_value=roles), \
 			patch(f"{self.DP}.frappe.session", SimpleNamespace(user=user), create=True), \
-			patch("ury.ury_pos.api.getBranch", return_value="B1"):  # VEYQON: GF-2 URY User branch
+			patch("ury.ury_pos.api.getBranch", return_value="B1"), \
+			patch("ury.ury_pos.api.user_branches", return_value=["B1"]):  # VEYQON: GF-2 URY User branch (assert_user_branch)
 			return dept._resolve_access("C1", "B1", None)
 
 	def test_unshipped_generic_roles_denied(self):

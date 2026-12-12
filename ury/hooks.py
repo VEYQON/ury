@@ -213,6 +213,21 @@ before_uninstall = "ury.uninstall.uninstall"
 
 permission_query_conditions = {
     "Quality Review": "ury.ury.hooks.checklist.permission_checklists",
+    # VEYQON: spec 19 §5 -- branch scoping for the menu-board (chunk D, C-2) and SMS doctypes
+    "URY Menu Display": "ury.ury.api.menu_display.query_conditions",
+    "URY SMS Policy": "ury.ury.api.sms.query_conditions",
+    "URY SMS Consent": "ury.ury.api.sms.query_conditions",
+    "URY SMS Message": "ury.ury.api.sms.query_conditions",
+    "URY SMS Campaign": "ury.ury.api.sms.query_conditions",
+}
+
+has_permission = {
+    # VEYQON: spec 19 §5
+    "URY Menu Display": "ury.ury.api.menu_display.has_permission",
+    "URY SMS Policy": "ury.ury.api.sms.has_permission",
+    "URY SMS Consent": "ury.ury.api.sms.has_permission",
+    "URY SMS Message": "ury.ury.api.sms.has_permission",
+    "URY SMS Campaign": "ury.ury.api.sms.has_permission",
 }
 
 # DocType Class
@@ -261,6 +276,7 @@ doc_events = {
     },
     "POS Invoice": {
         "before_insert": "ury.ury.hooks.ury_pos_invoice.before_insert",
+        "before_validate": "ury.ury.hooks.ury_pos_invoice.before_validate",  # VEYQON: M6
         "validate": "ury.ury.hooks.ury_pos_invoice.validate",
         "after_insert":"ury.ury.api.ury_kot_order_number.set_order_number",
         "before_submit": "ury.ury.hooks.ury_pos_invoice.before_submit",
@@ -352,6 +368,10 @@ doc_events = {
     "Production Plan": {
         "before_cancel": "ury.ury.api.ury_production_plan_cancel_hooks.before_cancel",
     },
+    # VEYQON: spec 19 §5 -- reservation confirmation SMS (AC-S6)
+    "URY Table Reservation": {
+        "on_update": ["ury.ury.api.sms.on_reservation_update"],
+    },
 }
 
 # Scheduled Tasks
@@ -365,9 +385,14 @@ scheduler_events = {
 			"ury.ury.api.reservation_scheduler.process_reservation_no_shows",
 			"ury.ury.printing.print_job_poller.poll_active_print_jobs",
 			"ury.ury.printing.file_store.prune_expired_jobs",
+			# VEYQON: spec 19 §5 -- SMS campaigns / deferred reminders, online-order expiry (chunk O, C-3)
+			"ury.ury.api.sms.process_campaigns",
+			"ury.ury.api.sms.release_deferred",
+			"ury.ury.api.online_ordering.expire_pending_online_orders",
 		],
 		"*/5 * * * *":[
-			"ury.ury.services.food_cost_alerts.notify_high_food_cost"
+			"ury.ury.services.food_cost_alerts.notify_high_food_cost",
+			"ury.ury.api.sms.queue_reservation_reminders",  # VEYQON: spec 19 §5
 		],
 		# Backstop only. Reservations are normally closed out at the
 		# consolidated Sales Invoice submit (sale) or on cancellation; this
@@ -381,6 +406,9 @@ scheduler_events = {
 	"daily": [
 		"ury.ury.services.yield_check_reminders.notify_overdue_yield_checks",
 		"ury.chairman_jobs.purge_chairman_audio",
+		# VEYQON: spec 19 §5 / OD-22 -- 90-day retention of SMS rows and online-order guest PII (chunk O, C-3)
+		"ury.ury.api.sms.purge_sms_messages",
+		"ury.ury.api.online_ordering.scrub_online_order_pii",
 	],
 # 	"all": [
 # 		"ury.tasks.all"
